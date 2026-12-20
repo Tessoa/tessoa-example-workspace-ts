@@ -1,0 +1,434 @@
+# The plugin manifest
+
+Every plugin has a `plugin.toml` in its root directory. It is the only file an
+installer reads before looking at the component, so it carries identity, entry
+point, the commands, pages, preview providers, columns and settings the plugin contributes and
+the permissions it needs.
+
+```toml
+[plugin]
+id = "com.example.rename-by-date"
+name = "Rename by capture date"
+version = "0.1.0"
+api = "tessoa:plugin@0.2.0"
+min-host = "0.29.0"
+
+[entry]
+kind = "wasm"
+file = "dist/plugin.wasm"
+
+[[commands]]
+id = "rename-by-date"
+title = "Rename by capture date"
+where = ["context-menu"]
+when = { ext = ["jpg", "jpeg", "heic", "png"], min-selected = 1 }
+
+[permissions]
+files = ["read-selected", "rename-selected"]
+```
+
+## `[plugin]`
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Globally unique, reverse-domain style. Lower-case letters, digits, `.`, `_` and `-`; no leading dot, no `..`. It doubles as the directory name once installed. |
+| `name` | yes | Shown to the user. |
+| `version` | yes | `MAJOR.MINOR.PATCH`, optionally followed by `-label`. |
+| `api` | yes | The interface version the plugin was built against, exactly as in the `package` line of `wit/tessoa-plugin.wit`. A runner loads plugins built for its own version or an earlier release of the same line (`0.2.0` with a `0.2.1` runner); it refuses a later version and other lines. |
+| `min-host` | no | The oldest tessoa version that may load the plugin. |
+
+## `[entry]`
+
+| Key | Meaning |
+|---|---|
+| `kind` | `wasm` for a component (Rust and other compiled languages), `js` for a bundled script that the JavaScript engine runs. |
+| `file` | Path of the entry file relative to the manifest, with `/` as separator. It must stay inside the plugin directory: no leading `/`, no drive letter, no `..`. |
+
+## `[[commands]]`
+
+One entry per command. A plugin has commands, pages, columns, or several of
+them.
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique within the plugin, same character rules as the plugin id. This is the string `run-command` receives. |
+| `title` | The menu text; `title-zh` and the others for other languages (see [Texts in other languages](#texts-in-other-languages)). |
+| `where` | Where the command appears: `"context-menu"`, the menu of the selected files, and `"toolbar"`, a button the user can put on one of tessoa's bars (see [Toolbar buttons](#toolbar-buttons)). A command may name both. A place this version does not know is left out with a problem, so a manifest written for a later tessoa still loads here. |
+| `when` | Optional filter: `ext` (extensions without the dot; empty or absent means any file), or `primary-ext` and `companion-ext` together (see [Primary and companion extensions](#primary-and-companion-extensions)), plus `min-selected` and `max-selected`. |
+| `icon` | Optional: the icon of the command's toolbar button, written like a [page icon](#pages): a PNG or SVG file in the plugin, or a name from tessoa's icon set. |
+| `toggle` | Optional: a key of the plugin's [storage](#toolbar-buttons-that-stay-pressed). The toolbar button looks pressed while the storage holds it. |
+
+### Primary and companion extensions
+
+For a document and its attachments, use `primary-ext` and `companion-ext`
+together in `when`. Here a photographer can open one raw file with its
+selected sidecar or preview files.
+
+```toml
+[[commands]]
+id = "inspect-pair"
+title = "Inspect with companions"
+where = ["context-menu"]
+when = { primary-ext = ["dng", "raw"], companion-ext = ["xmp", "jpg"], min-selected = 1 }
+```
+
+- `primary-ext` and `companion-ext` must both be set and neither may be empty.
+- Neither may be combined with `ext`.
+- Both lists match the final extension, ignoring ASCII case. Use up to 64
+  characters (`a-z`, `0-9`, `-`, `_`, `+`). A leading dot is trimmed.
+  For `model.backup.gltf` declare `gltf`. A file named `.gltf` has no extension.
+- An extension may not appear twice in the same list or in both lists.
+
+The selection must contain at least one primary file. Directories and
+unrelated file types rule out the command. With several candidates the host
+asks the user to choose one primary file. Cancelling stops the command.
+The plugin receives only the chosen file and all matching companions in
+their original selection order. Find the primary by extension, since it
+can appear anywhere in that list.
+
+`min-selected` and `max-selected` count **one** primary plus the companions.
+The example allows a raw file on its own. Use `min-selected = 2` to require
+at least one companion. The host does not pair files by stem or guess which
+document a particular attachment belongs to.
+
+When all selected files are under the primary file's directory,
+[`files.relativePath`](workspace.md#handing-off-a-command-selection) can
+distinguish nested files with the same name. A missing relative name never
+means that a basename match is safe. Ask the user to choose a file or load
+the main document alone.
+
+These filters require `api = "tessoa:plugin@0.2.3"` or later and the
+host and runner described in [workspace.md](workspace.md). Older runners ignore
+the two keys and can show the command for unrelated files. Use a separate
+manifest with `ext` for older installations and let the user pick attachments.
+When checking a specific target, include both sides of the `workspace.v1`
+handshake in its [capability report](capabilities.md#workspace-and-thumbnail-providers).
+
+### Toolbar buttons
+
+A command with `"toolbar"` in `where` is offered in tessoa's toolbar
+settings, where the user adds it to a bar of their choice. tessoa draws the
+button from the manifest, with the command's title as its name and its
+`icon`; a command without one shows the icon of the plugin's first page that
+has one, and a puzzle piece when there is none. The plugin does not run
+until the button is clicked. A click runs the command
+on the files selected in the tab group the bar belongs to, the same way the
+context menu does, and `when` is checked at that moment: the command does
+not run on a selection it does not apply to. While the plugin is
+disabled or not installed, the button stays on the bar, greyed out.
+
+A tessoa that does not know toolbar buttons, with a runner that does, loads
+the plugin and offers the command in the places it knows. A runner of 0.2.0
+or earlier refuses the whole manifest. A plugin whose only commands are
+toolbar buttons should set `min-host` to the first tessoa that has them.
+
+```toml
+[[commands]]
+id = "hash-files"
+title = "Hash files"
+where = ["context-menu", "toolbar"]
+when = { min-selected = 1 }
+icon = "tag"
+```
+
+### Toolbar buttons that stay pressed
+
+A command that turns something on and off names a key of the plugin's
+storage in `toggle`. tessoa draws its button pressed while the storage holds
+that key, whatever the value, and released while it does not. The command
+keeps the key up to date itself, usually by flipping it each time it runs;
+any other part of the plugin, a page or a task, may set or remove it too.
+tessoa reads the state from its own copy of the storage, so drawing the
+button never starts the plugin, and the state survives a restart with the
+rest of the storage.
+
+```toml
+[[commands]]
+id = "watch"
+title = "Watch the folder"
+where = ["toolbar"]
+when = { min-selected = 0 }
+toggle = "watching"
+```
+
+```ts
+export function run(commandId: string): void {
+  if (commandId !== "watch") return;
+  if (tessoa.storage.get("watching")) tessoa.storage.remove("watching");
+  else tessoa.storage.set("watching", new Uint8Array());
+}
+```
+
+A greyed out button is never drawn pressed. The context menu shows such a
+command as usual, without a state.
+
+`icon` and `toggle` reach tessoa 0.33.1 and later. An older tessoa, with a
+runner that knows them, shows the button with the icon of a page and never
+pressed; a runner of 0.2.0 ignores both keys.
+
+## `[[pages]]`
+
+One entry per page: a whole tab the plugin describes and tessoa draws.
+
+```toml
+[[pages]]
+id = "calculator"
+title = "Calculator"
+icon = "icon.svg"
+single = false
+where = ["tab"]
+follow = false
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique among the pages of the plugin, same character rules as the plugin id. This is the `kind` the plugin's `open` receives and `pages-host.open` names. |
+| `title` | The menu text, and the title on the page's tab or sidebar section until the page sets its own; `title-zh` and the others for other languages. |
+| `icon` | Optional. A `.png` or `.svg` file inside the plugin directory (at most 256 by 256 pixels and 64 KiB), written with `/`, or a name from tessoa's icon set (listed in [pages.md](pages.md#the-tree)). tessoa draws a puzzle piece for a file it cannot use or a name it does not know. |
+| `single` | Optional, `false` by default. `true` means one page of this kind per window: opening it again brings the one that is open to the front. Another window may open its own, showing the same data. |
+| `where` | Optional, `["tab"]` by default. Where the page opens from the extension page menus of the tab bar and of the file list, from the settings and from `pages-host.open`: `"tab"`, a new tab in the focused pane, or `"sidebar"`, a new section at the bottom of the sidebar. The first place in the list decides; the user can drag an open page between the tabs and the sidebar either way. Any other place is rejected. |
+| `follow` | Optional, `false` by default. `true` means the page shows what the user selects in one tab group: tessoa draws a chip above the page that names the group it follows ("Following group 2", "Following focus", "Pinned", "Following a tab"), the user changes it there, and the page hears of every change and of every file selected there. See [pages.md](pages.md#following-the-selection). A page without it stays as it was; a tessoa or a runner that does not know the key ignores it. |
+| `preview-ext` | Optional list of file extensions for a web page with `follow = true`. For example, `preview-ext = ["glb", "gltf"]` limits its preview tab offer to these two formats. The page remains available as a separate tab. See [preview providers](#previews). |
+| `web` | Optional. Makes the page a web page: an `.html` file inside the plugin directory, written with `/`, such as `"ui/index.html"`, which tessoa shows in a browser view instead of the page's tree. The file's directory is the web root: the page can load the files under it and nothing else, and it is offline. A path written otherwise, or a file that is missing, leaves the page out with a problem; the rest of the plugin loads. See [Web pages](#web-pages). |
+
+A plugin with pages is built for the world `tessoa-plugin-pages`, which
+exports the page functions. Declaring pages in a component built without them
+is reported when the plugin is installed.
+
+### Web pages
+
+A page with `web` still opens, renders, takes events and closes like any
+page. tessoa takes the title and the state of its trees and draws the web
+content where the nodes would be; the nodes are what a tessoa without web
+pages shows, so a web page renders a line saying it needs a newer tessoa.
+The web content and the plugin talk in messages of JSON text, at most 1 MiB
+each: the plugin answers a message in `Page::message` (Rust, with the SDK's
+`web` feature, which builds for the world `tessoa-plugin-web`) or in
+`onMessage(state, data)` of the page's definition (TypeScript), and sends
+one with `web_host::post` or `tessoa.webHost.post`. A component built
+without the web interface is refused when it declares a web page. The SDK
+does most of this for you: `defineWebPage` in TypeScript and `web::Web` in
+Rust speak to the web library the page imports. How to write one:
+[web-pages.md](web-pages.md).
+
+tessoa shows web pages from 0.33.1 on. The runner tells an older tessoa
+nothing about them, and there the page opens as one drawn from its tree.
+A plugin with web pages whose `min-host` is older gets a problem saying so.
+
+## `[[previews]]`
+
+A preview provider supplies content inside tessoa's preview tab. The user
+chooses a provider per file extension. Installation alone grants no preview
+binding. An ordinary web page with `follow = true` can also be chosen on a
+compatible host. Use `preview-ext` on that page to limit its offered formats.
+
+```toml
+[[previews]]
+id = "reader"
+extensions = ["md", "markdown"]
+renderer = "web"
+entry = "dist/web/reader.html"
+```
+
+The provider needs no `[[pages]]` entry. Register its `id` with the same
+`defineWebPage` or Rust web page helper as a web page. Read the current file
+through [selection following](pages.md#following-the-selection). Treat it as
+temporary and read-only. The `follow(page, update)` callback provides
+`update.file` and `update.source`. The workspace event `onFollowChanged`
+also carries a selection number and a reason. Avoid reading twice if
+handling both. Cancel pending work when the selection changes or
+the instance closes. Each preview has its own instance, even if a standalone
+page uses `single = true`.
+
+- `id` must be unique across pages and previews. The optional `title`
+  defaults to the plugin name. Localized titles and `icon` work as for pages.
+- `renderer` must be `"web"`. The same web root and packaging rules apply to
+  `entry` as to a page's `web` file.
+- `extensions` and `preview-ext` each accept 1 to 256 distinct final
+  extensions. Each extension may have a leading dot and up to 64 ASCII
+  letters, digits, plus signs, hyphens or underscores. Case is ignored.
+
+This requires the preview-aware CLI, runner and host. Older runners may
+ignore these keys. This runner omits preview-only entries when the host
+does not support them. A plugin cannot open these entries with
+`pages-host.open`. File permissions follow the same rules as web pages.
+
+For default open in tessoa, use the same `[[previews]]` entry or a
+following web page with an explicit `preview-ext` list. The user opts
+in for each extension separately from preview. Opening pins that file
+in its own tab. Windows file associations stay unchanged.
+
+## `[thumbnail]`
+
+```toml
+[thumbnail]
+extensions = ["swatch"]
+
+[permissions]
+files = ["read-thumbnail"]
+```
+
+Declare 1 to 64 unique extensions and register
+`tessoa.thumbnails.define` or implement `Plugin::thumbnail`. Only a
+user-selected provider receives a bounded sample of a visible file.
+See [file integrations](files.md#file-integrations).
+
+## `[[columns]]`
+
+One entry per column the plugin adds to tessoa's file list; the user turns
+it on in the list's column menu. See [columns.md](columns.md).
+
+```toml
+[[columns]]
+id = "dims"
+title = "Dimensions"
+width = 8
+align = "end"
+sortable = true
+when = { ext = ["png", "jpg"], dirs = false }
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique among the columns of the plugin, not empty. This is the column `columns.values` receives. |
+| `title` | The header and the name in the column menu; `title-zh` and the others for other languages. |
+| `width` | Optional: the width it starts with, in em, from 1 to 100; default 8. |
+| `align` | Optional: `start` (the default), `center` or `end`. |
+| `sortable` | Optional, `true` by default. Set `false` to disable sorting, or `"tuple"` to [provide independent sort keys](columns.md#custom-sort-keys). |
+| `when` | Optional: only for these files. `ext` lists extensions without the dot (empty or absent means any file); `dirs = true` gives folders a value too. |
+
+A column written wrong rejects the manifest, as a command or a page does.
+
+## `[[settings]]`
+
+One entry per option tessoa shows in the plugin's settings page and keeps
+for it; the plugin reads the values. See [settings.md](settings.md).
+
+```toml
+[[settings]]
+id = "format"
+title = "Date format"
+description = "Used in the names of new files."
+type = "choice"
+default = "iso"
+choices = [{ id = "iso", title = "2026-10-15" }, { id = "us", title = "10/15/2026" }]
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique among the settings of the plugin. |
+| `title`, `description` | The name, and an optional dimmed line below it; both take other languages. |
+| `type` | `flag`, `choice`, `number` or `text`. |
+| `default` | Optional: false, the first choice, `min` (or 0), or empty text without it. |
+| `choices` | For a choice: the options, `{ id, title }` each, at least one and at most 256. |
+| `min`, `max`, `step`, `unit` | For a number, all optional. |
+| `max-length`, `placeholder` | For a text: from 1 to 1024 characters, default 256; a grey hint. |
+
+Unlike a command, a page or a column, a setting written wrong does not
+reject the manifest: it is left out, with one problem that lists every
+reason.
+
+## Texts in other languages
+
+Every text tessoa shows from the manifest can be given in other languages:
+the `title` of a command, a page, a column, a setting and an option of a
+choice, and the `description`, `unit` and `placeholder` of a setting. Write
+the language after a dash: `title-zh`, `title-ja`, `title-de`. tessoa shows
+the one of its interface language, the plain key otherwise.
+
+```toml
+[[commands]]
+id = "rename-by-date"
+title = "Rename by capture date"
+title-zh = "按拍摄日期改名"
+title-de = "Nach Aufnahmedatum umbenennen"
+```
+
+A language tessoa does not show, an empty translation or one that is not
+text is ignored and reported. The plugin's `name` has no translations. Texts
+the plugin shows itself, on its pages and in its dialogs, come from its code:
+`tessoa.ui.language()` (Rust `ui::language()`) says which language to use.
+
+## `[theme]`
+
+Optional: the colours of the plugin's pages. `[theme.light]` is used while
+tessoa shows a light theme and `[theme.dark]` while it shows a dark one; a
+plugin that gives only one has it used with every theme. Without a theme the
+pages show tessoa's colours, and the user can switch a plugin's pages to
+tessoa's colours in Settings › System › Extensions.
+
+```toml
+[theme.light]
+background = "#ffffff"
+text = "#1f1d2b"
+accent = "#5b3fd6"
+
+[theme.dark]
+background = "#1e1b2e"
+text = "#ece8ff"
+accent = "#b18cff"
+surface = "#2a2640"
+border = "#3d3758"
+text-dim = "#8f88ad"
+danger = "#ff6b81"
+```
+
+| Key | Required | Colours |
+|---|---|---|
+| `background` | yes | behind the whole page |
+| `text` | yes | text |
+| `accent` | yes | primary buttons, accent text, the selection, the focus frame |
+| `surface` | no | cards, text fields, small menus |
+| `border` | no | frames and dividers |
+| `text-dim` | no | dim text, placeholders |
+| `danger` | no | danger buttons, danger menu items, danger text |
+
+Colours are strings written `"#rrggbb"`, in either case. A missing required
+key, or a colour written any other way, makes the whole theme unused: the
+manifest still loads and the pages show tessoa's colours. Keys outside the
+table are ignored. See [pages.md](pages.md#colours) for what the theme covers
+and the contrast it needs; not every colour is used with every component
+style.
+
+## `[permissions]`
+
+A table with one array per category. The names are documented in
+[permissions.md](permissions.md); the `tessoa:plugin@0.2.3`
+workspace permissions and runtime checks are described in
+[workspace.md](workspace.md). Unknown names are rejected.
+
+```toml
+[permissions]
+files = ["read-selected", "create"]
+clipboard = ["write"]
+net = ["https://api.example.com", "https://*.example.org/v1/"]
+```
+
+`net` lists websites, not permission names: `https://` and a domain name,
+optionally with a port and a path the addresses must start with. `*.` in
+front of the name stands for any one subdomain; a `*` anywhere else, or
+alone, is refused. `http://` is only for this computer: `localhost`,
+`127.0.0.1` or `[::1]`, where no port means any port. See
+[network.md](network.md).
+
+Write permissions as a table, not as a top-level array: TOML attaches a
+top-level key that follows an `[[array]]` entry to that entry, so an array
+after `[[commands]]` or `[[pages]]` would become a field of the last entry.
+The parser reports that case, for `theme` as well. A table header such as
+`[permissions]` or `[theme.dark]` may come anywhere.
+
+## Rules
+
+- Unknown keys are ignored, so a manifest written for a newer version loads
+  where it can. A missing `id` or `api` rejects the whole file.
+- A few mistakes leave the plugin working: a theme that cannot be used (the
+  pages show tessoa's colours), keys of `[theme]` that are ignored, a place
+  in a command's `where` that this version does not know, a page or command
+  icon tessoa does not know (it shows a puzzle piece), a setting written
+  wrong (it is left out) or keys a setting does not use, a translation into a
+  language tessoa does not show. `tessoa-plugin check` reports them and
+  fails, every command that builds prints them as warnings, and tessoa's
+  plugin log has them.
+- A byte order mark at the start of the file is tolerated.
+- The manifest is read by `tessoa-plugin check`, by the test host, and by
+  tessoa at installation. All three use the same parser.

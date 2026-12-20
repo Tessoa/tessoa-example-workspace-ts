@@ -1,0 +1,17 @@
+[package]
+name = "tessoa-plugin-sdk"
+description = "Write tessoa plugins in Rust"
+version = "0.2.4"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "LicenseRef-Proprietary"
+
+[features]
+pages = []
+follow = ["pages"]
+web = ["pages", "dep:serde_json"]
+
+[dependencies]
+wit-bindgen = "0.62"
+serde_json = { version = "1", optional = true }

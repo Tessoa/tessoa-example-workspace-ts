@@ -1,0 +1,24 @@
+[plugin]
+id = "com.example.workspace-inspector"
+name = "Workspace inspector"
+version = "0.1.0"
+api = "tessoa:plugin@0.2.3"
+min-host = "0.34.0"
+
+[entry]
+kind = "js"
+file = "dist/plugin.js"
+
+[[commands]]
+id = "inspect"
+title = "Inspect in workspace"
+where = ["context-menu"]
+when = { min-selected = 1 }
+
+[[pages]]
+id = "inspector"
+title = "Workspace inspector"
+single = true
+
+[permissions]
+files = ["read-selected", "read-relative"]

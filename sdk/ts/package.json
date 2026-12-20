@@ -1,0 +1,49 @@
+{
+  "name": "@tessoa/plugin-sdk",
+  "version": "0.1.0",
+  "description": "Type declarations, the JSX runtime, the canvas painter and the web page library for writing tessoa plugins in TypeScript",
+  "private": true,
+  "type": "module",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./jsx-runtime": {
+      "types": "./jsx-runtime.d.ts",
+      "default": "./jsx-runtime.js"
+    },
+    "./canvas": {
+      "types": "./canvas.d.ts",
+      "default": "./canvas.js"
+    },
+    "./web": {
+      "types": "./web.d.ts",
+      "default": "./web.js"
+    },
+    "./web-mock": {
+      "types": "./web-mock.d.ts",
+      "default": "./web-mock.js"
+    },
+    "./kit.css": "./kit.css"
+  },
+  "files": [
+    "types",
+    "binary.js",
+    "binary.d.ts",
+    "index.js",
+    "index.d.ts",
+    "jsx-runtime.js",
+    "jsx-runtime.d.ts",
+    "canvas.js",
+    "canvas.d.ts",
+    "web.js",
+    "web.d.ts",
+    "web-mock.js",
+    "web-mock.d.ts",
+    "kit.css",
+    "README.md"
+  ],
+  "license": "SEE LICENSE IN README.md"
+}

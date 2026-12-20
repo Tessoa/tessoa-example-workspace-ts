@@ -1,0 +1,67 @@
+name = "Inspects workspace capabilities, handoff, controlled relative attachments and cancellation"
+
+[[files]]
+from = "workspace/document.txt"
+
+[[files]]
+from = "workspace/sibling.txt"
+
+[[files]]
+from = "workspace/assets/note.txt"
+as = "assets/note.txt"
+selected = false
+
+[[files]]
+from = "workspace/assets/other.txt"
+as = "assets/other.txt"
+selected = false
+
+# Open the inspector and check negotiated capabilities.
+[[steps]]
+open-page = "inspector"
+expect-text = { key = "caps", text = "files.handoff:SADG refs.resolve-relative:SADG refs.write:---- files.expose:S--- files.cancel:S--- unknown.cap:----" }
+
+# Run the command: hands off document.txt to the open page as a temporary session ref.
+[[steps]]
+run = "inspect"
+expect-text = [
+  { key = "relative-names", text = "document.txt, sibling.txt" },
+  { key = "file", contains = "Hello from the workspace fixture." },
+  { key = "identity", contains = "sim-id-" },
+  { key = "revision", contains = "sim-rev-" },
+]
+
+# Relative attachments are denied by default.
+[[steps]]
+click = "resolve-note"
+expect-text = { key = "attachment", text = "error: denied" }
+
+# Approving assets/note.txt allows only that exact path, never assets/other.txt or ../.
+[[steps]]
+click = "resolve-note"
+allow-relative = ["assets/note.txt"]
+expect-text = { key = "attachment", text = "ok: Approved relative attachment note." }
+
+[[steps]]
+click = "resolve-related"
+allow-relative = ["assets/note.txt"]
+expect-text = { key = "related", text = "assets/note.txt=ok assets/other.txt=denied ../escape.txt=invalid-path" }
+
+# Expose a simulated temporary page resource and cancel it.
+[[steps]]
+click = "expose"
+expect-text = { key = "resource", text = "exposed task 1 (simulated)" }
+
+[[steps]]
+click = "cancel"
+expect-text = { key = "resource", text = "cancelled task 1" }
+
+# Write operations report unsupported in the local simulator.
+[[steps]]
+click = "try-write"
+expect-text = { key = "write-check", text = "unsupported" }
+
+# Releasing the temporary ref revokes further reads.
+[[steps]]
+click = "release-ref"
+expect-text = { key = "file", contains = "released:" }
